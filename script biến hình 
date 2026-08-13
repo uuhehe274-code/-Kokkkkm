@@ -1,0 +1,1086 @@
+-- =====================================================
+-- 🖤 TUBER93 v3.2 ✨ FIX ANIMATION + DRAGGABLE UI
+-- ✅ ĐEN TOÀN THÂN + MẮT TRẮNG
+-- ✅ TAY CHUYỂN ĐỘNG THẬT MỌI KỸ NĂNG
+-- ✅ ĐÁNH THƯỜNG COMBO CÓ ANIMATION
+-- ✅ KÉO MENU ĐƯỢC KHẮP MÀN HÌNH
+-- =====================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Debris = game:GetService("Debris")
+local UIS = game:GetService("UserInputService")
+local PlayerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+local LocalPlayer = Players.LocalPlayer
+
+local Tuber93 = {
+    Colors = {
+        PureBlack = Color3.new(0, 0, 0),
+        Dark = Color3.fromRGB(5, 5, 8),
+        Gray = Color3.fromRGB(30, 30, 35),
+        LightGray = Color3.fromRGB(80, 80, 90),
+        White = Color3.new(1, 1, 1),
+        WhiteGlow = Color3.fromRGB(255, 255, 255)
+    },
+    Sounds = {
+        Transform = "184217951",
+        Slash = "12221873",
+        Teleport = "138645692",
+        Ultimate = "155723518",
+        Hit = "138086125",
+        Explosion = "138086125",
+        Shield = "160772554",
+        Thunder = "184572914",
+        Freeze = "184217951",
+        Whoosh = "138645692",
+        Punch = "12221873"
+    },
+    Skills = {
+        Damage = {25, 30, 40, 35, 20, 0, 45, 50, 30, 100},
+        Cooldown = {1, 8, 12, 15, 6, 20, 18, 14, 22, 30}
+    }
+}
+
+local State = {
+    Transformed = false,
+    Character = nil, HRP = nil, Humanoid = nil,
+    Original = {}, CD = {0,0,0,0,0,0,0,0,0,0},
+    Aura = {}, ShieldActive = false, Clones = {},
+    Limbs = {}, Animating = false, LastPunch = 0, PunchCombo = 0,
+    IsR15 = false
+}
+
+-- ===================== HÀM HỖ TRỢ =====================
+local function New(c,p) local o=Instance.new(c) for k,v in pairs(p or{}) do o[k]=v end return o end
+
+local function LoadChar()
+    State.Character=LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+    State.HRP=State.Character:WaitForChild("HumanoidRootPart")
+    State.Humanoid=State.Character:WaitForChild("Humanoid")
+    
+    -- Kiểm tra R15 hay R6
+    State.IsR15 = State.Character:FindFirstChild("UpperTorso") ~= nil
+    
+    -- Tìm các bộ phận tay theo loại nhân vật
+    State.Limbs = {}
+    
+    if State.IsR15 then
+        -- R15
+        State.Limbs.RightUpperArm = State.Character:FindFirstChild("RightUpperArm")
+        State.Limbs.RightLowerArm = State.Character:FindFirstChild("RightLowerArm")
+        State.Limbs.RightHand = State.Character:FindFirstChild("RightHand")
+        State.Limbs.LeftUpperArm = State.Character:FindFirstChild("LeftUpperArm")
+        State.Limbs.LeftLowerArm = State.Character:FindFirstChild("LeftLowerArm")
+        State.Limbs.LeftHand = State.Character:FindFirstChild("LeftHand")
+        State.Limbs.UpperTorso = State.Character:FindFirstChild("UpperTorso")
+        State.Limbs.Head = State.Character:FindFirstChild("Head")
+        
+        -- Tìm Motor6D
+        State.Limbs.RightShoulder = State.Limbs.UpperTorso and State.Limbs.UpperTorso:FindFirstChild("RightShoulder")
+        State.Limbs.LeftShoulder = State.Limbs.UpperTorso and State.Limbs.UpperTorso:FindFirstChild("LeftShoulder")
+        State.Limbs.RightElbow = State.Limbs.RightUpperArm and State.Limbs.RightUpperArm:FindFirstChild("RightElbow")
+        State.Limbs.LeftElbow = State.Limbs.LeftUpperArm and State.Limbs.LeftUpperArm:FindFirstChild("LeftElbow")
+        State.Limbs.Neck = State.Limbs.Head and State.Limbs.Head:FindFirstChild("Neck")
+    else
+        -- R6
+        State.Limbs.RightArm = State.Character:FindFirstChild("Right Arm")
+        State.Limbs.LeftArm = State.Character:FindFirstChild("Left Arm")
+        State.Limbs.Torso = State.Character:FindFirstChild("Torso")
+        State.Limbs.Head = State.Character:FindFirstChild("Head")
+        
+        -- Tìm Motor6D
+        State.Limbs.RightShoulder = State.Limbs.Torso and State.Limbs.Torso:FindFirstChild("Right Shoulder")
+        State.Limbs.LeftShoulder = State.Limbs.Torso and State.Limbs.Torso:FindFirstChild("Left Shoulder")
+        State.Limbs.Neck = State.Limbs.Torso and State.Limbs.Torso:FindFirstChild("Neck")
+    end
+    
+    print("📋 Loại nhân vật:", State.IsR15 and "R15" or "R6")
+    print("📋 Motor6D tìm được:")
+    print("   - RightShoulder:", State.Limbs.RightShoulder ~= nil)
+    print("   - LeftShoulder:", State.Limbs.LeftShoulder ~= nil)
+end
+LoadChar()
+
+LocalPlayer.CharacterAdded:Connect(function() 
+    task.wait(2) 
+    LoadChar() 
+    if State.Transformed then 
+        local t=State.Transformed 
+        State.Transformed=false 
+        Transform() 
+    end 
+end)
+
+local function Play(id,par,vol,pit)
+    local s=New("Sound",{SoundId="rbxassetid://"..id,Volume=vol or 1,Pitch=pit or 1,Parent=par or State.HRP})
+    s:Play() Debris:AddItem(s,s.TimeLength+0.3) return s
+end
+
+local function DarkSmoke(pos,count,size,dur)
+    for i=1,count or 20 do task.spawn(function()
+        local p=New("Part",{Shape=Enum.PartType.Ball,Size=Vector3.new(1,1,1)*(size or 1),
+            Position=pos+Vector3.new(math.random(-2,2),math.random(0,3),math.random(-2,2)),
+            Color=Tuber93.Colors.PureBlack,Material=Enum.Material.SmoothPlastic,
+            Transparency=0.3,Anchored=true,CanCollide=false,Parent=workspace})
+        TweenService:Create(p,TweenInfo.new(dur or 1.2,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),{
+            Size=Vector3.new(5,5,5)*(size or 1),Transparency=1,
+            Position=p.Position+Vector3.new(math.random(-1,1),math.random(2,4),math.random(-1,1))
+        }):Play() Debris:AddItem(p,dur or 1.2)
+    end) end
+end
+
+local function ShatterEffect(pos,count,color)
+    for i=1,count or 12 do task.spawn(function()
+        local p=New("Part",{Size=Vector3.new(0.3,0.3,0.3),
+            Position=pos+Vector3.new(math.random(-1,1),math.random(-1,1),math.random(-1,1)),
+            Color=color or Tuber93.Colors.White,Material=Enum.Material.SmoothPlastic,
+            Transparency=0.1,Anchored=true,CanCollide=false,Parent=workspace})
+        local dir=Vector3.new(math.random(-10,10)/10,math.random(0,10)/10,math.random(-10,10)/10).Unit
+        TweenService:Create(p,TweenInfo.new(0.6,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),{
+            Position=p.Position+dir*math.random(3,8),Transparency=1,
+            Rotation=Vector3.new(math.random(-360,360),math.random(-360,360),math.random(-360,360))
+        }):Play() Debris:AddItem(p,0.6)
+    end) end
+end
+
+local function ShakeCam(strength,dur)
+    local cam=workspace.CurrentCamera local orig=cam.CFrame
+    task.spawn(function()
+        for i=1,dur*60 do
+            cam.CFrame=orig*CFrame.new(
+                math.random(-strength,strength)/10,
+                math.random(-strength,strength)/10,
+                math.random(-strength,strength)/10
+            ) task.wait()
+        end cam.CFrame=orig
+    end)
+end
+
+-- ===================== 🎬 HỆ THỐNG ANIMATION TAY - ĐÃ SỬA =====================
+-- Tween Motor6D trực tiếp
+local function TweenMotor(motor, targetC0, time)
+    if not motor then return end
+    TweenService:Create(motor, TweenInfo.new(time or 0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {C0 = targetC0}):Play()
+end
+
+-- Lưu C0 gốc để khôi phục
+local OriginalC0 = {}
+
+local function SaveOriginalC0()
+    if State.Limbs.RightShoulder then OriginalC0.RightShoulder = State.Limbs.RightShoulder.C0 end
+    if State.Limbs.LeftShoulder then OriginalC0.LeftShoulder = State.Limbs.LeftShoulder.C0 end
+    if State.Limbs.RightElbow then OriginalC0.RightElbow = State.Limbs.RightElbow.C0 end
+    if State.Limbs.LeftElbow then OriginalC0.LeftElbow = State.Limbs.LeftElbow.C0 end
+    if State.Limbs.Neck then OriginalC0.Neck = State.Limbs.Neck.C0 end
+end
+
+local function RestoreLimbs()
+    if State.Limbs.RightShoulder and OriginalC0.RightShoulder then
+        TweenMotor(State.Limbs.RightShoulder, OriginalC0.RightShoulder, 0.2)
+    end
+    if State.Limbs.LeftShoulder and OriginalC0.LeftShoulder then
+        TweenMotor(State.Limbs.LeftShoulder, OriginalC0.LeftShoulder, 0.2)
+    end
+    if State.Limbs.RightElbow and OriginalC0.RightElbow then
+        TweenMotor(State.Limbs.RightElbow, OriginalC0.RightElbow, 0.2)
+    end
+    if State.Limbs.LeftElbow and OriginalC0.LeftElbow then
+        TweenMotor(State.Limbs.LeftElbow, OriginalC0.LeftElbow, 0.2)
+    end
+    if State.Limbs.Neck and OriginalC0.Neck then
+        TweenMotor(State.Limbs.Neck, OriginalC0.Neck, 0.2)
+    end
+end
+
+-- Animation đấm phải
+local function PunchRight()
+    if not State.Limbs.RightShoulder then return end
+    State.Animating = true
+    SaveOriginalC0()
+    
+    local rs = State.Limbs.RightShoulder
+    local re = State.Limbs.RightElbow
+    
+    -- Kéo tay sau
+    TweenMotor(rs, rs.C0 * CFrame.Angles(math.rad(-40), math.rad(20), math.rad(30)), 0.08)
+    if re then TweenMotor(re, re.C0 * CFrame.Angles(math.rad(20), 0, 0), 0.08) end
+    
+    task.wait(0.08)
+    
+    -- Đấm ra mạnh
+    TweenMotor(rs, rs.C0 * CFrame.Angles(math.rad(90), math.rad(-10), math.rad(-10)), 0.1)
+    if re then TweenMotor(re, re.C0 * CFrame.Angles(math.rad(-10), 0, 0), 0.1) end
+    
+    task.wait(0.15)
+    
+    -- Về cũ
+    RestoreLimbs()
+    task.wait(0.2)
+    State.Animating = false
+end
+
+-- Animation đấm trái
+local function PunchLeft()
+    if not State.Limbs.LeftShoulder then return end
+    State.Animating = true
+    SaveOriginalC0()
+    
+    local ls = State.Limbs.LeftShoulder
+    local le = State.Limbs.LeftElbow
+    
+    TweenMotor(ls, ls.C0 * CFrame.Angles(math.rad(-40), math.rad(-20), math.rad(-30)), 0.08)
+    if le then TweenMotor(le, le.C0 * CFrame.Angles(math.rad(20), 0, 0), 0.08) end
+    
+    task.wait(0.08)
+    
+    TweenMotor(ls, ls.C0 * CFrame.Angles(math.rad(90), math.rad(10), math.rad(10)), 0.1)
+    if le then TweenMotor(le, le.C0 * CFrame.Angles(math.rad(-10), 0, 0), 0.1) end
+    
+    task.wait(0.15)
+    
+    RestoreLimbs()
+    task.wait(0.2)
+    State.Animating = false
+end
+
+-- Animation chém 2 tay
+local function SlashAnim()
+    if not State.Limbs.RightShoulder or not State.Limbs.LeftShoulder then return end
+    State.Animating = true
+    SaveOriginalC0()
+    
+    local rs, ls = State.Limbs.RightShoulder, State.Limbs.LeftShoulder
+    local re, le = State.Limbs.RightElbow, State.Limbs.LeftElbow
+    
+    -- Giơ 2 tay cao
+    TweenMotor(rs, rs.C0 * CFrame.Angles(math.rad(-100), 0, math.rad(20)), 0.12)
+    TweenMotor(ls, ls.C0 * CFrame.Angles(math.rad(-100), 0, math.rad(-20)), 0.12)
+    if re then TweenMotor(re, re.C0 * CFrame.Angles(math.rad(-30), 0, 0), 0.12) end
+    if le then TweenMotor(le, le.C0 * CFrame.Angles(math.rad(-30), 0, 0), 0.12) end
+    
+    task.wait(0.12)
+    
+    -- Chém xuống mạnh
+    TweenMotor(rs, rs.C0 * CFrame.Angles(math.rad(80), 0, math.rad(-15)), 0.15)
+    TweenMotor(ls, ls.C0 * CFrame.Angles(math.rad(80), 0, math.rad(15)), 0.15)
+    if re then TweenMotor(re, re.C0 * CFrame.Angles(math.rad(10), 0, 0), 0.15) end
+    if le then TweenMotor(le, le.C0 * CFrame.Angles(math.rad(10), 0, 0), 0.15) end
+    
+    task.wait(0.2)
+    
+    RestoreLimbs()
+    task.wait(0.2)
+    State.Animating = false
+end
+
+-- Animation lao nhanh
+local function DashAnim()
+    if not State.Limbs.RightShoulder then return end
+    State.Animating = true
+    SaveOriginalC0()
+    
+    local rs, ls = State.Limbs.RightShoulder, State.Limbs.LeftShoulder
+    
+    -- Tư thế lao: 2 tay ra sau
+    TweenMotor(rs, rs.C0 * CFrame.Angles(math.rad(-30), math.rad(40), math.rad(10)), 0.1)
+    TweenMotor(ls, ls.C0 * CFrame.Angles(math.rad(-30), math.rad(-40), math.rad(-10)), 0.1)
+    
+    task.wait(0.4)
+    
+    RestoreLimbs()
+    task.wait(0.15)
+    State.Animating = false
+end
+
+-- Animation nâng 2 tay
+local function RaiseHands()
+    if not State.Limbs.RightShoulder or not State.Limbs.LeftShoulder then return end
+    State.Animating = true
+    SaveOriginalC0()
+    
+    local rs, ls = State.Limbs.RightShoulder, State.Limbs.LeftShoulder
+    
+    TweenMotor(rs, rs.C0 * CFrame.Angles(math.rad(-140), 0, math.rad(15)), 0.25)
+    TweenMotor(ls, ls.C0 * CFrame.Angles(math.rad(-140), 0, math.rad(-15)), 0.25)
+    
+    task.wait(0.8)
+    
+    RestoreLimbs()
+    task.wait(0.2)
+    State.Animating = false
+end
+
+-- Animation chỉ tay về trước
+local function PointForward()
+    if not State.Limbs.RightShoulder then return end
+    State.Animating = true
+    SaveOriginalC0()
+    
+    local rs = State.Limbs.RightShoulder
+    local re = State.Limbs.RightElbow
+    
+    TweenMotor(rs, rs.C0 * CFrame.Angles(math.rad(10), math.rad(-90), math.rad(90)), 0.15)
+    if re then TweenMotor(re, re.C0 * CFrame.Angles(math.rad(-5), 0, 0), 0.15) end
+    
+    task.wait(0.35)
+    
+    RestoreLimbs()
+    task.wait(0.15)
+    State.Animating = false
+end
+
+-- Animation chiêu cuối
+local function UltimatePose()
+    if not State.Limbs.RightShoulder or not State.Limbs.LeftShoulder then return end
+    State.Animating = true
+    SaveOriginalC0()
+    
+    local rs, ls = State.Limbs.RightShoulder, State.Limbs.LeftShoulder
+    local neck = State.Limbs.Neck
+    
+    -- Từ từ giơ 2 tay cao lên trời
+    TweenMotor(rs, rs.C0 * CFrame.Angles(math.rad(-170), 0, math.rad(5)), 0.4)
+    TweenMotor(ls, ls.C0 * CFrame.Angles(math.rad(-170), 0, math.rad(-5)), 0.4)
+    if neck then TweenMotor(neck, neck.C0 * CFrame.Angles(math.rad(-35), 0, 0), 0.4) end
+    
+    task.wait(1.8)
+    
+    RestoreLimbs()
+    task.wait(0.3)
+    State.Animating = false
+end
+
+-- ===================== 🖤 BIẾN THÂN =====================
+function Transform()
+    if State.Transformed then return end
+    LoadChar()
+    
+    Play(Tuber93.Sounds.Transform,State.HRP,0.9,0.8)
+    ShakeCam(4,0.5)
+    DarkSmoke(State.HRP.Position,40,1.3,2)
+    ShatterEffect(State.HRP.Position,20,Tuber93.Colors.LightGray)
+    
+    State.Original={BodyColors={},Accessories={},Shirt=nil,Pants=nil,Face=nil,WS=State.Humanoid.WalkSpeed,JP=State.Humanoid.JumpPower,Name=State.Humanoid.DisplayName}
+    local bc=State.Character:FindFirstChildOfClass("BodyColors")
+    if bc then for _,p in pairs({"HeadColor","TorsoColor","LeftArmColor","RightArmColor","LeftLegColor","RightLegColor"}) do State.Original.BodyColors[p]=bc[p] end end
+    for _,a in pairs(State.Character:GetChildren()) do if a:IsA("Accessory") then table.insert(State.Original.Accessories,a:Clone()) end end
+    local sh=State.Character:FindFirstChildOfClass("Shirt") local pa=State.Character:FindFirstChildOfClass("Pants")
+    if sh then State.Original.Shirt=sh.ShirtTemplate end if pa then State.Original.Pants=pa.PantsTemplate end
+    local head=State.Character:FindFirstChild("Head")
+    if head then local f=head:FindFirstChildOfClass("Decal") if f and f.Name=="face" then State.Original.Face=f.Texture end end
+    
+    -- ĐEN TOÀN THÂN
+    for _,p in pairs(State.Character:GetChildren()) do 
+        if p:IsA("BasePart") and p.Name~="HumanoidRootPart" then 
+            p.Color=Tuber93.Colors.PureBlack 
+            p.Material=Enum.Material.SmoothPlastic 
+        end 
+    end
+    if bc then for p,_ in pairs(State.Original.BodyColors) do bc[p]=BrickColor.new(Tuber93.Colors.PureBlack) end end
+    
+    for _,a in pairs(State.Character:GetChildren()) do if a:IsA("Accessory") then a:Destroy() end end
+    
+    -- Mũ + tóc
+    task.spawn(function()
+        local hat=New("Accessory",{Name="Tuber93_Hat"})
+        local hd=New("Part",{Name="Handle",Size=Vector3.new(1.3,0.45,1.5),Color=Tuber93.Colors.PureBlack,Material=Enum.Material.SmoothPlastic,CanCollide=false,Parent=hat})
+        New("Weld",{Part0=State.Character.Head,Part1=hd,C0=CFrame.new(0,0.6,0),Parent=hd})
+        local brim=New("Part",{Size=Vector3.new(1.3,0.1,0.9),Color=Tuber93.Colors.PureBlack,CanCollide=false,Parent=hat})
+        New("Weld",{Part0=hd,Part1=brim,C0=CFrame.new(0,-0.15,0.55),Parent=brim})
+        hat.Parent=State.Character
+        
+        local hair=New("Accessory",{Name="Tuber93_Hair"})
+        local hh=New("Part",{Name="Handle",Size=Vector3.new(1.2,0.9,1.2),Color=Tuber93.Colors.PureBlack,CanCollide=false,Transparency=0.05,Parent=hair})
+        New("Weld",{Part0=State.Character.Head,Part1=hh,C0=CFrame.new(0,0.3,0),Parent=hh})
+        hair.Parent=State.Character
+    end)
+    
+    -- MẮT TRẮNG
+    if head then
+        for _,d in pairs(head:GetChildren()) do if d:IsA("Decal") and d.Name=="face" then d:Destroy() end end
+        New("Decal",{Name="face",Texture="rbxassetid://20418899",Face=Enum.NormalId.Front,Parent=head})
+        
+        local le=New("Part",{Name="LEye",Size=Vector3.new(0.22,0.14,0.05),Color=Tuber93.Colors.White,Material=Enum.Material.Neon,CanCollide=false,Parent=head})
+        New("Weld",{Part0=head,Part1=le,C0=CFrame.new(-0.2,0.1,0.51),Parent=le})
+        local re=New("Part",{Name="REye",Size=Vector3.new(0.22,0.14,0.05),Color=Tuber93.Colors.White,Material=Enum.Material.Neon,CanCollide=false,Parent=head})
+        New("Weld",{Part0=head,Part1=re,C0=CFrame.new(0.2,0.1,0.51),Parent=re})
+        State.Aura.LE=le State.Aura.RE=re
+        
+        task.spawn(function() while State.Transformed and le:IsDescendantOf(workspace) do
+            local s=0.6+math.sin(os.clock()*3)*0.4 le.Transparency=1-s re.Transparency=1-s task.wait(0.05)
+        end end)
+    end
+    
+    if sh then sh.ShirtTemplate="rbxassetid://144954066" else New("Shirt",{ShirtTemplate="rbxassetid://144954066",Parent=State.Character}) end
+    if pa then pa.PantsTemplate="rbxassetid://144954160" else New("Pants",{PantsTemplate="rbxassetid://144954160",Parent=State.Character}) end
+    
+    -- Hào quang
+    local aura1=New("Part",{Name="Aura1",Shape=Enum.PartType.Ball,Size=Vector3.new(9,9,9),Color=Tuber93.Colors.PureBlack,Material=Enum.Material.ForceField,Transparency=0.7,Anchored=false,CanCollide=false,Parent=State.Character})
+    New("Weld",{Part0=State.HRP,Part1=aura1,Parent=aura1})
+    local aura2=New("Part",{Name="Aura2",Shape=Enum.PartType.Ball,Size=Vector3.new(13,13,13),Color=Tuber93.Colors.Gray,Material=Enum.Material.ForceField,Transparency=0.85,Anchored=false,CanCollide=false,Parent=State.Character})
+    New("Weld",{Part0=State.HRP,Part1=aura2,Parent=aura2})
+    State.Aura.A1=aura1 State.Aura.A2=aura2
+    
+    task.spawn(function() while State.Transformed and aura1:IsDescendantOf(workspace) do
+        local sc=1+math.sin(os.clock()*2)*0.1 aura1.Size=Vector3.new(9,9,9)*sc aura2.Size=Vector3.new(13,13,13)*sc task.wait(0.05)
+    end end)
+    
+    local ring=New("Part",{Name="Ring",Shape=Enum.PartType.Cylinder,Size=Vector3.new(0.15,7,7),Color=Tuber93.Colors.White,Material=Enum.Material.Neon,Transparency=0.7,Anchored=false,CanCollide=false,Parent=State.Character})
+    New("Weld",{Part0=State.HRP,Part1=ring,C0=CFrame.Angles(math.rad(90),0,0),Parent=ring})
+    State.Aura.Ring=ring
+    
+    task.spawn(function() while State.Transformed and ring:IsDescendantOf(workspace) do
+        ring.CFrame=ring.CFrame*CFrame.Angles(0,0.06,0) task.wait()
+    end end)
+    
+    -- Dấu vết bóng tối
+    task.spawn(function()
+        local lastPos=State.HRP.Position
+        while State.Transformed do
+            task.wait(0.08)
+            if not State.HRP then break end
+            local dist=(State.HRP.Position-lastPos).Magnitude
+            if dist>1.5 then
+                lastPos=State.HRP.Position
+                local shadow=New("Part",{Shape=Enum.PartType.Ball,Size=Vector3.new(3,0.2,3),Position=State.HRP.Position-Vector3.new(0,2.4,0),Color=Tuber93.Colors.PureBlack,Material=Enum.Material.SmoothPlastic,Transparency=0.5,Anchored=true,CanCollide=false,Parent=workspace})
+                TweenService:Create(shadow,TweenInfo.new(0.8),{Transparency=1,Size=Vector3.new(1,0.05,1)}):Play()
+                Debris:AddItem(shadow,0.8)
+            end
+        end
+    end)
+    
+    -- Lưu vị trí gốc của Motor6D
+    SaveOriginalC0()
+    
+    pcall(function() State.Humanoid.DisplayName="🖤 Tuber93" end)
+    State.Humanoid.WalkSpeed=24 State.Humanoid.JumpPower=58
+    State.Transformed=true
+    print("✅ TUBER93 v3.2 ACTIVATED - ANIMATION ĐÃ SẴN SÀNG")
+end
+
+function Restore()
+    if not State.Transformed then return end
+    LoadChar()
+    for _,p in pairs(State.Aura) do if p then pcall(function() p:Destroy() end) end end table.clear(State.Aura)
+    for _,c in pairs(State.Clones) do if c then c:Destroy() end end table.clear(State.Clones)
+    State.ShieldActive=false
+    
+    for _,a in pairs(State.Character:GetChildren()) do if a:IsA("Accessory") and a.Name:find("Tuber93") then a:Destroy() end end
+    local bc=State.Character:FindFirstChildOfClass("BodyColors")
+    if bc and next(State.Original.BodyColors) then for p,v in pairs(State.Original.BodyColors) do bc[p]=v end end
+    
+    local head=State.Character:FindFirstChild("Head")
+    if head then
+        for _,d in pairs(head:GetChildren()) do if d:IsA("Decal") and d.Name=="face" then d:Destroy() end end
+        if State.Original.Face then New("Decal",{Name="face",Texture=State.Original.Face,Face=Enum.NormalId.Front,Parent=head}) end
+        local le=head:FindFirstChild("LEye") local re=head:FindFirstChild("REye")
+        if le then le:Destroy() end if re then re:Destroy() end
+    end
+    
+    local sh=State.Character:FindFirstChildOfClass("Shirt") local pa=State.Character:FindFirstChildOfClass("Pants")
+    if sh and State.Original.Shirt then sh.ShirtTemplate=State.Original.Shirt end
+    if pa and State.Original.Pants then pa.PantsTemplate=State.Original.Pants end
+    for _,a in pairs(State.Original.Accessories) do a.Parent=State.Character end
+    
+    State.Humanoid.WalkSpeed=State.Original.WS State.Humanoid.JumpPower=State.Original.JP
+    pcall(function() State.Humanoid.DisplayName=State.Original.Name end)
+    State.Transformed=false DarkSmoke(State.HRP.Position,15,1,1)
+    print("✅ Đã khôi phục")
+end
+
+-- ===================== 👊 ĐÁNH THƯỜNG CÓ ANIMATION =====================
+function NormalPunch()
+    if not State.Transformed or State.Animating then return end
+    if os.clock() - State.LastPunch < 0.3 then return end
+    State.LastPunch = os.clock()
+    
+    State.PunchCombo = State.PunchCombo % 3 + 1
+    
+    Play(Tuber93.Sounds.Punch, State.HRP, 0.6, 0.9 + State.PunchCombo * 0.1)
+    
+    -- Animation theo combo
+    if State.PunchCombo == 1 then
+        task.spawn(PunchRight)
+    elseif State.PunchCombo == 2 then
+        task.spawn(PunchLeft)
+    else
+        -- Combo 3: Đấm mạnh 2 tay
+        task.spawn(function()
+            if not State.Limbs.RightShoulder or not State.Limbs.LeftShoulder then return end
+            State.Animating = true
+            SaveOriginalC0()
+            
+            local rs, ls = State.Limbs.RightShoulder, State.Limbs.LeftShoulder
+            
+            TweenMotor(rs, rs.C0 * CFrame.Angles(math.rad(-20), math.rad(15), math.rad(20)), 0.08)
+            TweenMotor(ls, ls.C0 * CFrame.Angles(math.rad(-20), math.rad(-15), math.rad(-20)), 0.08)
+            
+            task.wait(0.08)
+            
+            TweenMotor(rs, rs.C0 * CFrame.Angles(math.rad(70), 0, 0), 0.12)
+            TweenMotor(ls, ls.C0 * CFrame.Angles(math.rad(70), 0, 0), 0.12)
+            
+            task.wait(0.18)
+            RestoreLimbs()
+            task.wait(0.15)
+            State.Animating = false
+        end)
+    end
+    
+    -- Hitbox
+    local hb=New("Part",{Size=Vector3.new(4,5,4),CFrame=State.HRP.CFrame*CFrame.new(0,0,-2),Color=Tuber93.Colors.White,Material=Enum.Material.Neon,Transparency=0.85,Anchored=false,CanCollide=false,Parent=workspace})
+    New("Weld",{Part0=State.HRP,Part1=hb,C0=CFrame.new(0,0,-2),Parent=hb})
+    
+    if State.PunchCombo == 3 then
+        local wind=New("Part",{Shape=Enum.PartType.Cylinder,Size=Vector3.new(0.1,5,5),CFrame=hb.CFrame*CFrame.Angles(math.rad(90),0,0),Color=Tuber93.Colors.White,Material=Enum.Material.Neon,Transparency=0.5,Anchored=true,CanCollide=false,Parent=workspace})
+        TweenService:Create(wind,TweenInfo.new(0.2),{Size=Vector3.new(0.05,8,8),Transparency=1}):Play() Debris:AddItem(wind,0.2)
+        ShakeCam(1.5,0.1)
+    end
+    
+    local hit={} local conn
+    conn=RunService.Heartbeat:Connect(function()
+        for _,pt in pairs(workspace:GetPartsInPart(hb)) do
+            local hm=pt.Parent:FindFirstChildOfClass("Humanoid") local pl=Players:GetPlayerFromCharacter(pt.Parent)
+            if hm and pl~=LocalPlayer and not hit[pl] then 
+                hit[pl]=true 
+                local dmg = State.PunchCombo == 3 and 18 or 8
+                hm:TakeDamage(dmg)
+                local rt=pt.Parent:FindFirstChild("HumanoidRootPart") 
+                if rt then 
+                    rt.Velocity=(rt.Position-State.HRP.Position).Unit*(State.PunchCombo==3 and 40 or 20)+Vector3.new(0,State.PunchCombo==3 and 10 or 5,0) 
+                end
+                DarkSmoke(pt.Position,4,0.5,0.4)
+                Play(Tuber93.Sounds.Hit,pt,0.4)
+            end
+        end
+    end)
+    task.delay(0.15,function() conn:Disconnect() hb:Destroy() end)
+end
+
+-- ===================== ⚔️ CÁC KỸ NĂNG (GỌI ANIMATION) =====================
+function Skill1()
+    if State.CD[1]>os.clock() or not State.Transformed or State.Animating then return end
+    State.CD[1]=os.clock()+Tuber93.Skills.Cooldown[1]
+    Play(Tuber93.Sounds.Slash,State.HRP,0.7,0.9)
+    
+    task.spawn(SlashAnim) -- ✅ Animation chém
+    
+    local hb=New("Part",{Size=Vector3.new(7,9,7),CFrame=State.HRP.CFrame*CFrame.new(0,0,-3.5),Color=Tuber93.Colors.White,Material=Enum.Material.Neon,Transparency=0.7,Anchored=false,CanCollide=false,Parent=workspace})
+    New("Weld",{Part0=State.HRP,Part1=hb,C0=CFrame.new(0,0,-3.5),Parent=hb})
+    
+    for i=-2,2 do task.spawn(function()
+        local sl=New("Part",{Size=Vector3.new(0.08,14,3),CFrame=hb.CFrame*CFrame.Angles(math.rad(15*i),math.rad(10*i),math.rad(90)),Color=i%2==0 and Tuber93.Colors.White or Tuber93.Colors.PureBlack,Material=Enum.Material.Neon,Transparency=0.2,Anchored=true,CanCollide=false,Parent=workspace})
+        TweenService:Create(sl,TweenInfo.new(0.3),{Transparency=1,Size=Vector3.new(0.04,20,4),CFrame=sl.CFrame*CFrame.Angles(0,0,math.rad(20))}):Play() Debris:AddItem(sl,0.3)
+    end) end
+    
+    ShatterEffect(hb.Position,8,Tuber93.Colors.LightGray)
+    
+    local hit={} local conn
+    conn=RunService.Heartbeat:Connect(function()
+        for _,pt in pairs(workspace:GetPartsInPart(hb)) do
+            local hm=pt.Parent:FindFirstChildOfClass("Humanoid") local pl=Players:GetPlayerFromCharacter(pt.Parent)
+            if hm and pl~=LocalPlayer and not hit[pl] then hit[pl]=true hm:TakeDamage(Tuber93.Skills.Damage[1])
+                local rt=pt.Parent:FindFirstChild("HumanoidRootPart") if rt then rt.Velocity=(rt.Position-State.HRP.Position).Unit*50+Vector3.new(0,15,0) end
+                DarkSmoke(pt.Position,6,0.8,0.6) Play(Tuber93.Sounds.Hit,pt,0.5)
+            end
+        end
+    end)
+    task.delay(0.25,function() conn:Disconnect() hb:Destroy() end)
+end
+
+function Skill2()
+    if State.CD[2]>os.clock() or not State.Transformed or State.Animating then return end
+    State.CD[2]=os.clock()+Tuber93.Skills.Cooldown[2]
+    Play(Tuber93.Sounds.Whoosh,State.HRP,0.9,0.8)
+    ShatterEffect(State.HRP.Position,10,Tuber93.Colors.LightGray)
+    
+    task.spawn(DashAnim) -- ✅ Animation lao
+    
+    for i=1,12 do task.delay(i*0.025,function()
+        local cl=State.Character:Clone() local h=cl:FindFirstChildOfClass("Humanoid") if h then h:Destroy() end
+        for _,p in pairs(cl:GetChildren()) do if p:IsA("BasePart") then p.Anchored=true p.CanCollide=false p.Color=Tuber93.Colors.PureBlack p.Transparency=0.5 TweenService:Create(p,TweenInfo.new(0.6),{Transparency=1}):Play() end end
+        cl.Parent=workspace Debris:AddItem(cl,0.7)
+    end) end
+    
+    local dir=State.HRP.CFrame.LookVector State.HRP.Velocity=dir*150+Vector3.new(0,6,0)
+    for _,p in pairs(State.Character:GetDescendants()) do if p:IsA("BasePart") and p.Name~="HumanoidRootPart" then p.Transparency=p.Transparency+0.5 end end
+    
+    local hit={} local st=os.clock() local conn
+    conn=RunService.Heartbeat:Connect(function()
+        if os.clock()-st>0.45 then conn:Disconnect() return end
+        for _,pt in pairs(workspace:GetPartsInPart(State.HRP)) do
+            local hm=pt.Parent:FindFirstChildOfClass("Humanoid") local pl=Players:GetPlayerFromCharacter(pt.Parent)
+            if hm and pl~=LocalPlayer and not hit[pl] then hit[pl]=true hm:TakeDamage(Tuber93.Skills.Damage[2]) Play(Tuber93.Sounds.Hit,pt,0.5) end
+        end
+    end)
+    
+    task.delay(0.8,function()
+        for _,p in pairs(State.Character:GetDescendants()) do if p:IsA("BasePart") and p.Transparency>0.4 then p.Transparency=p.Transparency-0.5 end end
+        DarkSmoke(State.HRP.Position,20,1,1) ShatterEffect(State.HRP.Position,12,Tuber93.Colors.White)
+    end)
+end
+
+function Skill3()
+    if State.CD[3]>os.clock() or not State.Transformed or State.Animating then return end
+    State.CD[3]=os.clock()+Tuber93.Skills.Cooldown[3]
+    
+    local tg,md=nil,40
+    for _,pl in pairs(Players:GetPlayers()) do if pl~=LocalPlayer then
+        local c=pl.Character local r=c and c:FindFirstChild("HumanoidRootPart") local h=c and c:FindFirstChildOfClass("Humanoid")
+        if r and h and h.Health>0 then local d=(r.Position-State.HRP.Position).Magnitude if d<md then md=d tg=r end end
+    end end
+    if not tg then State.CD[3]=os.clock() return end
+    
+    Play(Tuber93.Sounds.Teleport,State.HRP,0.9)
+    DarkSmoke(State.HRP.Position,18,1,0.8)
+    ShatterEffect(State.HRP.Position,15,Tuber93.Colors.LightGray)
+    
+    local bp=tg.Position-tg.CFrame.LookVector*5+Vector3.new(0,1,0) State.HRP.CFrame=CFrame.new(bp,tg.Position)
+    
+    DarkSmoke(State.HRP.Position,18,1,0.8)
+    ShatterEffect(State.HRP.Position,15,Tuber93.Colors.White)
+    task.wait(0.1) 
+    
+    Play(Tuber93.Sounds.Slash,State.HRP,1,0.8)
+    task.spawn(PunchRight) -- ✅ Animation đấm
+    
+    local hm=tg.Parent:FindFirstChildOfClass("Humanoid") if hm then
+        hm:TakeDamage(Tuber93.Skills.Damage[3]) tg.Velocity=Vector3.new(0,80,0) Play(Tuber93.Sounds.Hit,tg,0.7)
+        ShakeCam(3,0.3)
+        
+        for i=1,16 do task.spawn(function()
+            local a=(i/16)*math.pi*2
+            local sl=New("Part",{Size=Vector3.new(0.1,12,3),CFrame=CFrame.new(tg.Position)*CFrame.Angles(0,a,0)*CFrame.Angles(0,0,math.rad(20)),Color=i%2==0 and Tuber93.Colors.White or Tuber93.Colors.PureBlack,Material=Enum.Material.Neon,Transparency=0.25,Anchored=true,CanCollide=false,Parent=workspace})
+            TweenService:Create(sl,TweenInfo.new(0.45),{Transparency=1,Size=Vector3.new(0.05,18,4),CFrame=sl.CFrame*CFrame.Angles(0,0,math.rad(40))}):Play() Debris:AddItem(sl,0.45)
+        end) end
+        ShatterEffect(tg.Position,20,Tuber93.Colors.LightGray)
+    end
+end
+
+function Skill4()
+    if State.CD[4]>os.clock() or not State.Transformed or State.Animating then return end
+    State.CD[4]=os.clock()+Tuber93.Skills.Cooldown[4]
+    Play(Tuber93.Sounds.Ultimate,State.HRP,0.7,1.3)
+    ShakeCam(3,0.8)
+    
+    task.spawn(RaiseHands) -- ✅ Animation nâng tay
+    
+    local pos=State.HRP.Position+State.HRP.CFrame.LookVector*12+Vector3.new(0,2,0)
+    
+    local void=New("Part",{Shape=Enum.PartType.Ball,Size=Vector3.new(1,1,1),Position=pos,Color=Tuber93.Colors.PureBlack,Material=Enum.Material.Neon,Transparency=0,Anchored=true,CanCollide=false,Parent=workspace})
+    
+    local rings={}
+    for i=1,3 do
+        local r=New("Part",{Shape=Enum.PartType.Cylinder,Size=Vector3.new(0.2+i*0.05,2+i*1.5,2+i*1.5),CFrame=void.CFrame*CFrame.Angles(math.rad(90),math.rad(i*60),math.rad(i*45)),Color=i%2==0 and Tuber93.Colors.White or Tuber93.Colors.Gray,Material=Enum.Material.Neon,Transparency=0.4,Anchored=true,CanCollide=false,Parent=workspace})
+        table.insert(rings,r)
+    end
+    
+    TweenService:Create(void,TweenInfo.new(1),{Size=Vector3.new(14,14,14),Transparency=0.2}):Play()
+    for i,r in pairs(rings) do TweenService:Create(r,TweenInfo.new(1),{Size=Vector3.new(0.2+i*0.05,22+i*3,22+i*3),Transparency=0.65}):Play() end
+    
+    task.spawn(function() for i=1,30 do task.wait(0.03) ShatterEffect(pos+Vector3.new(math.random(-8,8),math.random(-4,4),math.random(-8,8)),3,Tuber93.Colors.LightGray) end end)
+    
+    local st=os.clock() local conn
+    conn=RunService.Heartbeat:Connect(function()
+        for i,r in pairs(rings) do r.CFrame=r.CFrame*CFrame.Angles(0.05+i*0.02,0.03,0.04) end
+        if os.clock()-st>1 then return end
+        for _,pl in pairs(Players:GetPlayers()) do if pl~=LocalPlayer then
+            local c=pl.Character local r=c and c:FindFirstChild("HumanoidRootPart")
+            if r then local d=(void.Position-r.Position).Magnitude if d<28 then
+                local dir=(void.Position-r.Position).Unit r.Velocity=r.Velocity+dir*3
+                if d<10 then local hm=c:FindFirstChildOfClass("Humanoid") if hm then hm:TakeDamage(Tuber93.Skills.Damage[4]/20) end end
+            end end
+        end end
+    end)
+    
+    task.delay(1.2,function()
+        conn:Disconnect()
+        local ex=New("Part",{Shape=Enum.PartType.Ball,Size=Vector3.new(3,3,3),Position=void.Position,Color=Tuber93.Colors.White,Material=Enum.Material.Neon,Transparency=0,Anchored=true,CanCollide=false,Parent=workspace})
+        TweenService:Create(ex,TweenInfo.new(0.5),{Size=Vector3.new(40,40,40),Transparency=1}):Play()
+        Play(Tuber93.Sounds.Explosion,ex,1,0.5)
+        ShakeCam(5,0.5)
+        DarkSmoke(void.Position,50,1.5,2.5)
+        ShatterEffect(void.Position,40,Tuber93.Colors.White)
+        
+        for _,pl in pairs(Players:GetPlayers()) do if pl~=LocalPlayer then
+            local c=pl.Character local r=c and c:FindFirstChild("HumanoidRootPart") local h=c and c:FindFirstChildOfClass("Humanoid")
+            if r and h then local d=(r.Position-void.Position).Magnitude if d<25 then
+                h:TakeDamage(Tuber93.Skills.Damage[4]*(1-d/30)) r.Velocity=(r.Position-void.Position).Unit*100+Vector3.new(0,40,0)
+            end end
+        end end
+        
+        Debris:AddItem(void,0.1) for _,r in pairs(rings) do Debris:AddItem(r,0.1) end Debris:AddItem(ex,0.6)
+    end)
+end
+
+function Skill5()
+    if State.CD[5]>os.clock() or not State.Transformed or State.Animating then return end
+    State.CD[5]=os.clock()+Tuber93.Skills.Cooldown[5]
+    Play(Tuber93.Sounds.Thunder,State.HRP,0.6,0.9)
+    
+    task.spawn(PointForward) -- ✅ Animation chỉ tay
+    
+    local base=State.HRP.Position
+    for wave=1,4 do task.delay(wave*0.2,function()
+        for i=1,10 do task.spawn(function()
+            local angle=math.random()*math.pi*2 local dist=math.random(4,20)
+            local pos=base+Vector3.new(math.cos(angle)*dist,25,math.sin(angle)*dist)
+            
+            local bolt=New("Part",{Size=Vector3.new(0.5,10,0.5),Position=pos,Color=Tuber93.Colors.PureBlack,Material=Enum.Material.SmoothPlastic,Transparency=0.1,Anchored=true,CanCollide=false,Parent=workspace})
+            TweenService:Create(bolt,TweenInfo.new(0.3,Enum.EasingStyle.Linear),{Position=pos-Vector3.new(0,25,0),Transparency=0.5}):Play()
+            
+            task.delay(0.3,function()
+                local hit=New("Part",{Shape=Enum.PartType.Cylinder,Size=Vector3.new(0.2,3,3),CFrame=CFrame.new(bolt.Position-Vector3.new(0,5,0))*CFrame.Angles(math.rad(90),0,0),Color=Tuber93.Colors.White,Material=Enum.Material.Neon,Transparency=0.3,Anchored=true,CanCollide=false,Parent=workspace})
+                TweenService:Create(hit,TweenInfo.new(0.35),{Size=Vector3.new(0.1,8,8),Transparency=1}):Play() Debris:AddItem(hit,0.35)
+                DarkSmoke(hit.Position,5,0.7,0.5)
+                ShatterEffect(hit.Position,4,Tuber93.Colors.LightGray)
+                
+                for _,pl in pairs(Players:GetPlayers()) do if pl~=LocalPlayer then
+                    local c=pl.Character local r=c and c:FindFirstChild("HumanoidRootPart") local h=c and c:FindFirstChildOfClass("Humanoid")
+                    if r and h and (r.Position-hit.Position).Magnitude<5 then h:TakeDamage(Tuber93.Skills.Damage[5]) Play(Tuber93.Sounds.Hit,r,0.4) end
+                end end
+            end)
+            Debris:AddItem(bolt,0.35)
+        end) end
+    end) end
+end
+
+function Skill6()
+    if State.CD[6]>os.clock() or not State.Transformed or State.ShieldActive or State.Animating then return end
+    State.CD[6]=os.clock()+Tuber93.Skills.Cooldown[6]
+    State.ShieldActive=true
+    Play(Tuber93.Sounds.Shield,State.HRP,0.8)
+    
+    task.spawn(RaiseHands) -- ✅ Animation nâng tay
+    ShatterEffect(State.HRP.Position,15,Tuber93.Colors.White)
+    
+    local shield=New("Part",{Shape=Enum.PartType.Ball,Size=Vector3.new(11,11,11),Color=Tuber93.Colors.PureBlack,Material=Enum.Material.ForceField,Transparency=0.55,Anchored=false,CanCollide=false,Parent=State.Character})
+    New("Weld",{Part0=State.HRP,Part1=shield,Parent=shield})
+    
+    local shield2=New("Part",{Shape=Enum.PartType.Ball,Size=Vector3.new(12,12,12),Color=Tuber93.Colors.White,Material=Enum.Material.ForceField,Transparency=0.8,Anchored=false,CanCollide=false,Parent=State.Character})
+    New("Weld",{Part0=State.HRP,Part1=shield2,Parent=shield2})
+    
+    local shards={}
+    for i=1,8 do
+        local sh=New("Part",{Size=Vector3.new(0.2,5,1.8),Color=Tuber93.Colors.LightGray,Material=Enum.Material.SmoothPlastic,Transparency=0.2,Anchored=false,CanCollide=false,Parent=State.Character})
+        local a=(i/8)*math.pi*2 New("Weld",{Part0=State.HRP,Part1=sh,C0=CFrame.new(math.cos(a)*5,0,math.sin(a)*4.5)*CFrame.Angles(0,-a,math.rad(15)),Parent=sh})
+        table.insert(shards,sh)
+    end
+    
+    local oldHealth=State.Humanoid.Health
+    local conn
+    conn=State.Humanoid.HealthChanged:Connect(function(new)
+        if new<oldHealth then State.Humanoid.Health=oldHealth DarkSmoke(State.HRP.Position,6,0.6,0.4) ShatterEffect(State.HRP.Position,5,Tuber93.Colors.White) end
+        oldHealth=State.Humanoid.Health
+    end)
+    
+    local t=0 local animConn
+    animConn=RunService.Heartbeat:Connect(function(dt)
+        t=t+dt shield.Transparency=0.5+math.sin(t*3)*0.08 shield2.Transparency=0.75+math.sin(t*4)*0.05
+    end)
+    
+    task.delay(5,function()
+        conn:Disconnect() animConn:Disconnect() State.ShieldActive=false
+        TweenService:Create(shield,TweenInfo.new(0.4),{Transparency=1,Size=Vector3.new(16,16,16)}):Play()
+        TweenService:Create(shield2,TweenInfo.new(0.4),{Transparency=1,Size=Vector3.new(17,17,17)}):Play()
+        for _,s in pairs(shards) do TweenService:Create(s,TweenInfo.new(0.4),{Transparency=1}):Play() end
+        task.wait(0.4) shield:Destroy() shield2:Destroy() for _,s in pairs(shards) do s:Destroy() end
+        DarkSmoke(State.HRP.Position,12,0.8,0.8)
+    end)
+    print("🛡️ Khiên bóng tối - Bất tử 5s")
+end
+
+function Skill7()
+    if State.CD[7]>os.clock() or not State.Transformed or State.Animating then return end
+    State.CD[7]=os.clock()+Tuber93.Skills.Cooldown[7]
+    Play(Tuber93.Sounds.Freeze,State.HRP,0.8,0.6)
+    
+    task.spawn(RaiseHands) -- ✅ Animation nâng tay
+    
+    local wave=New("Part",{Shape=Enum.PartType.Cylinder,Size=Vector3.new(0.2,2,2),CFrame=CFrame.new(State.HRP.Position)*CFrame.Angles(math.rad(90),0,0),Color=Tuber93.Colors.White,Material=Enum.Material.Neon,Transparency=0.3,Anchored=true,CanCollide=false,Parent=workspace})
+    local wave2=New("Part",{Shape=Enum.PartType.Cylinder,Size=Vector3.new(0.4,1.5,1.5),CFrame=CFrame.new(State.HRP.Position)*CFrame.Angles(math.rad(90),0,0),Color=Tuber93.Colors.PureBlack,Material=Enum.Material.SmoothPlastic,Transparency=0.5,Anchored=true,CanCollide=false,Parent=workspace})
+    
+    TweenService:Create(wave,TweenInfo.new(0.8),{Size=Vector3.new(0.2,45,45),Transparency=0.85}):Play()
+    TweenService:Create(wave2,TweenInfo.new(0.8),{Size=Vector3.new(0.4,42,42),Transparency=0.9}):Play()
+    
+    task.delay(0.4,function()
+        for _,pl in pairs(Players:GetPlayers()) do if pl~=LocalPlayer then
+            local c=pl.Character local r=c and c:FindFirstChild("HumanoidRootPart") local h=c and c:FindFirstChildOfClass("Humanoid")
+            if r and h and (r.Position-State.HRP.Position).Magnitude<22 then
+                h:TakeDamage(Tuber93.Skills.Damage[7]) Play(Tuber93.Sounds.Hit,r,0.5)
+                
+                local origWS=h.WalkSpeed local origJP=h.JumpPower
+                h.WalkSpeed=0 h.JumpPower=0 r.Anchored=true
+                
+                local cage=New("Part",{Shape=Enum.PartType.Ball,Size=Vector3.new(7,8,5),CFrame=r.CFrame,Color=Tuber93.Colors.Dark,Material=Enum.Material.Ice,Transparency=0.55,Anchored=true,CanCollide=false,Parent=workspace})
+                for i=1,6 do
+                    local line=New("Part",{Size=Vector3.new(0.1,7,0.1),CFrame=cage.CFrame*CFrame.Angles(0,math.rad(i*60),0),Color=Tuber93.Colors.White,Material=Enum.Material.Neon,Transparency=0.4,Anchored=true,CanCollide=false,Parent=workspace})
+                    Debris:AddItem(line,3)
+                end
+                
+                ShatterEffect(r.Position,10,Tuber93.Colors.LightGray)
+                
+                task.delay(3.5,function()
+                    h.WalkSpeed=origWS h.JumpPower=origJP r.Anchored=false
+                    TweenService:Create(cage,TweenInfo.new(0.3),{Transparency=1,Size=Vector3.new(10,11,7)}):Play()
+                    ShatterEffect(r.Position,8,Tuber93.Colors.White)
+                    task.wait(0.3) cage:Destroy()
+                end)
+            end
+        end end
+    end)
+    Debris:AddItem(wave,0.9) Debris:AddItem(wave2,0.9)
+end
+
+function Skill8()
+    if State.CD[8]>os.clock() or not State.Transformed or State.Animating then return end
+    State.CD[8]=os.clock()+Tuber93.Skills.Cooldown[8]
+    
+    task.spawn(PointForward) -- ✅ Animation chỉ tay
+    
+    local tg,md=nil,55
+    for _,pl in pairs(Players:GetPlayers()) do if pl~=LocalPlayer then
+        local c=pl.Character local r=c and c:FindFirstChild("HumanoidRootPart") local h=c and c:FindFirstChildOfClass("Humanoid")
+        if r and h and h.Health>0 then local d=(r.Position-State.HRP.Position).Magnitude if d<md then md=d tg=r end end
+    end end
+    if not tg then State.CD[8]=os.clock() return end
+    
+    Play(Tuber93.Sounds.Thunder,State.HRP,1,0.9)
+    ShakeCam(3,0.3)
+    
+    local start=tg.Position+Vector3.new(0,50,0)
+    
+    local bolt=New("Part",{Size=Vector3.new(0.8,50,0.8),CFrame=CFrame.new((start+tg.Position)/2,start),Color=Tuber93.Colors.PureBlack,Material=Enum.Material.Neon,Transparency=0,Anchored=true,CanCollide=false,Parent=workspace})
+    for i=1,7 do task.spawn(function()
+        local b=New("Part",{Size=Vector3.new(0.3,40,0.3),CFrame=CFrame.new((start+tg.Position)/2,start)*CFrame.Angles(math.rad(math.random(-20,20)),math.rad(math.random(-15,15)),math.rad(math.random(-10,10))),Color=Tuber93.Colors.White,Material=Enum.Material.Neon,Transparency=0.2,Anchored=true,CanCollide=false,Parent=workspace})
+        TweenService:Create(b,TweenInfo.new(0.35),{Transparency=1}):Play() Debris:AddItem(b,0.35)
+    end) end
+    
+    TweenService:Create(bolt,TweenInfo.new(0.12),{Transparency=0.5}):Play()
+    task.delay(0.12,function() TweenService:Create(bolt,TweenInfo.new(0.25),{Transparency=1}):Play() end)
+    
+    task.delay(0.1,function()
+        local ex=New("Part",{Shape=Enum.PartType.Ball,Size=Vector3.new(2,2,2),Position=tg.Position,Color=Tuber93.Colors.White,Material=Enum.Material.Neon,Transparency=0.1,Anchored=true,CanCollide=false,Parent=workspace})
+        TweenService:Create(ex,TweenInfo.new(0.45),{Size=Vector3.new(18,18,18),Transparency=1}):Play() Debris:AddItem(ex,0.45)
+        
+        local shock=New("Part",{Shape=Enum.PartType.Cylinder,Size=Vector3.new(0.2,3,3),CFrame=CFrame.new(tg.Position)*CFrame.Angles(math.rad(90),0,0),Color=Tuber93.Colors.PureBlack,Material=Enum.Material.SmoothPlastic,Transparency=0.4,Anchored=true,CanCollide=false,Parent=workspace})
+        TweenService:Create(shock,TweenInfo.new(0.45),{Size=Vector3.new(0.2,25,25),Transparency=0.9}):Play() Debris:AddItem(shock,0.5)
+        
+        DarkSmoke(tg.Position,25,1,1.2)
+        ShatterEffect(tg.Position,25,Tuber93.Colors.White)
+        ShakeCam(4,0.4)
+        
+        local hm=tg.Parent:FindFirstChildOfClass("Humanoid") if hm then
+            hm:TakeDamage(Tuber93.Skills.Damage[8]) tg.Velocity=Vector3.new(0,50,0) Play(Tuber93.Sounds.Hit,tg,0.7)
+        end
+        
+        for _,pl in pairs(Players:GetPlayers()) do if pl~=LocalPlayer then
+            local c=pl.Character local r=c and c:FindFirstChild("HumanoidRootPart") local h=c and c:FindFirstChildOfClass("Humanoid")
+            if r and h and r~=tg and (r.Position-tg.Position).Magnitude<12 then h:TakeDamage(Tuber93.Skills.Damage[8]/2) end
+        end end
+    end)
+    Debris:AddItem(bolt,0.4)
+end
+
+function Skill9()
+    if State.CD[9]>os.clock() or not State.Transformed or State.Animating then return end
+    State.CD[9]=os.clock()+Tuber93.Skills.Cooldown[9]
+    Play(Tuber93.Sounds.Teleport,State.HRP,0.7,0.9)
+    
+    task.spawn(RaiseHands) -- ✅ Animation nâng tay
+    
+    for _,c in pairs(State.Clones) do if c then c:Destroy() end end table.clear(State.Clones)
+    
+    for i=1,3 do task.spawn(function()
+        local ang=(i/3)*math.pi*2 local pos=State.HRP.Position+Vector3.new(math.cos(ang)*5,0,math.sin(ang)*5)
+        DarkSmoke(pos,10,0.8,0.8) ShatterEffect(pos,6,Tuber93.Colors.LightGray)
+        
+        local cl=State.Character:Clone() cl.Name="Tuber93_Shadow"
+        local h=cl:FindFirstChildOfClass("Humanoid") local r=cl:FindFirstChild("HumanoidRootPart")
+        if not h or not r then cl:Destroy() return end
+        
+        for _,d in pairs(cl:GetDescendants()) do if d:IsA("Script") or d:IsA("LocalScript") then d:Destroy() end end
+        h.WalkSpeed=22 h.JumpPower=50 pcall(function() h.DisplayName="👻 Shadow" end)
+        
+        for _,p in pairs(cl:GetDescendants()) do if p:IsA("BasePart") then p.Transparency=p.Transparency+0.15 end end
+        
+        cl:PivotTo(CFrame.new(pos)) cl.Parent=workspace
+        table.insert(State.Clones,cl)
+        
+        local life=os.clock()+14 local lastAtk=0
+        local conn
+        conn=RunService.Heartbeat:Connect(function()
+            if os.clock()>life or not cl:IsDescendantOf(workspace) or h.Health<=0 then
+                conn:Disconnect() DarkSmoke(r.Position,8,0.7,0.7) cl:Destroy() return
+            end
+            local t,md=nil,25
+            for _,pl in pairs(Players:GetPlayers()) do if pl~=LocalPlayer then
+                local c=pl.Character local rt=c and c:FindFirstChild("HumanoidRootPart") local hm=c and c:FindFirstChildOfClass("Humanoid")
+                if rt and hm and hm.Health>0 then local d=(rt.Position-r.Position).Magnitude if d<md then md=d t=rt end end
+            end end
+            if t then
+                local d=(t.Position-r.Position).Magnitude
+                if d<3.5 and os.clock()-lastAtk>0.7 then
+                    lastAtk=os.clock()
+                    local hm=t.Parent:FindFirstChildOfClass("Humanoid") if hm then
+                        hm:TakeDamage(Tuber93.Skills.Damage[9]) Play(Tuber93.Sounds.Hit,t,0.3)
+                        DarkSmoke(t.Position,4,0.5,0.4)
+                    end
+                else h:MoveTo(t.Position) end
+            end
+        end)
+    end) end
+    print("👻 3 Bản sao bóng tối xuất hiện! (14s)")
+end
+
+function Skill10()
+    if State.CD[10]>os.clock() or not State.Transformed or State.Animating then return end
+    State.CD[10]=os.clock()+Tuber93.Skills.Cooldown[10]
+    Play(Tuber93.Sounds.Ultimate,State.HRP,1.2,0.6)
+    print("💀 ULTIMATE: OBLIVION")
+    
+    task.spawn(UltimatePose) -- ✅ Animation chiêu cuối
+    
+    ShakeCam(6,1)
+    
+    local pos=State.HRP.Position+Vector3.new(0,3,0)
+    
+    local orb=New("Part",{Shape=Enum.PartType.Ball,Size=Vector3.new(1,1,1),Position=pos,Color=Tuber93.Colors.PureBlack,Material=Enum.Material.Neon,Transparency=0,Anchored=true,CanCollide=false,Parent=workspace})
+    
+    local rings={}
+    for i=1,5 do
+        local r=New("Part",{Shape=Enum.PartType.Cylinder,Size=Vector3.new(0.2+i*0.04,2+i*1.2,2+i*1.2),CFrame=orb.CFrame*CFrame.Angles(math.rad(90),math.rad(i*36),math.rad(i*25)),Color=i%2==0 and Tuber93.Colors.White or Tuber93.Colors.Gray,Material=Enum.Material.Neon,Transparency=0.4,Anchored=true,CanCollide=false,Parent=workspace})
+        table.insert(rings,r)
+    end
+    
+    TweenService:Create(orb,TweenInfo.new(2),{Size=Vector3.new(40,40,40),Transparency=0.35}):Play()
+    for i,r in pairs(rings) do TweenService:Create(r,TweenInfo.new(2),{Size=Vector3.new(0.2+i*0.04,55+i*4,55+i*4),Transparency=0.7}):Play() end
+    
+    task.spawn(function() for i=1,80 do task.wait(0.025) ShatterEffect(pos+Vector3.new(math.random(-20,20),math.random(-10,10),math.random(-20,20)),4,Tuber93.Colors.White) end end)
+    
+    local st=os.clock() local conn
+    conn=RunService.Heartbeat:Connect(function()
+        for i,r in pairs(rings) do r.CFrame=r.CFrame*CFrame.Angles(0.04+i*0.015,0.025,0.03) end
+        if os.clock()-st>2 then return end
+        for _,pl in pairs(Players:GetPlayers()) do if pl~=LocalPlayer then
+            local c=pl.Character local r=c and c:FindFirstChild("HumanoidRootPart")
+            if r then local d=(orb.Position-r.Position).Magnitude if d<50 then
+                local dir=(orb.Position-r.Position).Unit r.Velocity=r.Velocity+dir*4.5
+                local hm=c:FindFirstChildOfClass("Humanoid") if hm and d<18 then hm:TakeDamage(Tuber93.Skills.Damage[10]/50) end
+            end end
+        end end
+    end)
+    
+    task.delay(2.2,function()
+        conn:Disconnect()
+        ShakeCam(8,0.8)
+        
+        local ex=New("Part",{Shape=Enum.PartType.Ball,Size=Vector3.new(5,5,5),Position=orb.Position,Color=Tuber93.Colors.White,Material=Enum.Material.Neon,Transparency=0,Anchored=true,CanCollide=false,Parent=workspace})
+        TweenService:Create(ex,TweenInfo.new(0.7),{Size=Vector3.new(80,80,80),Transparency=1}):Play()
+        Play(Tuber93.Sounds.Explosion,ex,1.5,0.4)
+        
+        for w=1,3 do task.delay(w*0.1,function()
+            local wave=New("Part",{Shape=Enum.PartType.Cylinder,Size=Vector3.new(0.3,5,5),CFrame=CFrame.new(orb.Position)*CFrame.Angles(math.rad(90),0,0),Color=w%2==0 and Tuber93.Colors.White or Tuber93.Colors.PureBlack,Material=Enum.Material.Neon,Transparency=0.3,Anchored=true,CanCollide=false,Parent=workspace})
+            TweenService:Create(wave,TweenInfo.new(0.7),{Size=Vector3.new(0.3,95,95),Transparency=0.95}):Play() Debris:AddItem(wave,0.8)
+        end) end
+        
+        DarkSmoke(orb.Position,80,2,3.5)
+        for i=1,60 do task.spawn(function() ShatterEffect(orb.Position+Vector3.new(math.random(-30,30),math.random(-15,15),math.random(-30,30)),5,Tuber93.Colors.White) end) end
+        
+        for _,pl in pairs(Players:GetPlayers()) do if pl~=LocalPlayer then
+            local c=pl.Character local r=c and c:FindFirstChild("HumanoidRootPart") local h=c and c:FindFirstChildOfClass("Humanoid")
+            if r and h then local d=(r.Position-orb.Position).Magnitude if d<40 then
+                h:TakeDamage(math.max(20,Tuber93.Skills.Damage[10]*(1-d/45)))
+                r.Velocity=(r.Position-orb.Position).Unit*140+Vector3.new(0,60,0)
+            end end
+        end end
+        
+        Debris:AddItem(orb,0.1) for _,r in pairs(rings) do Debris:AddItem(r,0.1) end Debris:AddItem(ex,0.8)
+    end)
+end
+
+-- ===================== 🎮 UI CÓ THỂ KÉO ĐƯỢC =====================
+local Skills = {
+    {Name="⚔️",Key="Q",Color=Color3.fromRGB(10,10,12),Func=Skill1},
+    {Name="💨",Key="E",Color=Color3.fromRGB(15,15,18),Func=Skill2},
+    {Name="👊",Key="R",Color=Color3.fromRGB(20,20,24),Func=Skill3},
+    {Name="🕳️",Key="T",Color=Color3.fromRGB(5,5,8),Func=Skill4},
+    {Name="🌑",Key="Y",Color=Color3.fromRGB(12,12,15),Func=Skill5},
+    {Name="🛡️",Key="F",Color=Color3.fromRGB(30,30,35),Func=Skill6},
+    {Name="❄️",Key="G",Color=Color3.fromRGB(18,18,22),Func=Skill7},
+    {Name="⚡",Key="H",Color=Color3.fromRGB(25,25,30),Func=Skill8},
+    {Name="👻",Key="J",Color=Color3.fromRGB(8,8,12),Func=Skill9},
+    {Name="💀",Key="K",Color=Color3.fromRGB(3,3,5),Func=Skill10}
+}
+
+local function CreateUI()
+    if PlayerGui:FindFirstChild("Tuber93UI") then PlayerGui.Tuber93UI:Destroy() end
+    local UI=New("ScreenGui",{Name="Tuber93UI",Parent=PlayerGui,ResetOnSpawn=false})
+    
+    -- ===== NÚT BIẾN THÂN (CÓ THỂ KÉO) =====
+    local TB=New("TextButton",{Size=UDim2.new(0,180,0,60),Position=UDim2.new(0.5,-90,0,10),BackgroundColor3=Tuber93.Colors.Dark,Text="🖤 TUBER93",TextColor3=Tuber93.Colors.White,TextSize=16,Font=Enum.Font.GothamBold,Parent=UI,Active=true,Draggable=true})
+    New("UICorner",{CornerRadius=UDim.new(0,14),Parent=TB}) New("UIStroke",{Color=Tuber93.Colors.White,Thickness=2,Parent=TB})
+    
+    TB.MouseButton1Click:Connect(function()
+        if State.Transformed then Restore() TB.Text="🖤 TUBER93" TB.BackgroundColor3=Tuber93.Colors.Dark TB.TextColor3=Tuber93.Colors.White
+        else Transform() TB.Text="👤 NORMAL" TB.BackgroundColor3=Color3.fromRGB(30,30,35) TB.TextColor3=Color3.new(1,1,1) end
+    end)
+    
+    -- ===== KHUNG KỸ NĂNG (CÓ THỂ KÉO) =====
+    local SF=New("Frame",{Size=UDim2.new(0,390,0,165),Position=UDim2.new(0.5,-195,1,-175),BackgroundColor3=Color3.fromRGB(3,3,5),BackgroundTransparency=0.05,Parent=UI,Active=true,Draggable=true})
+    New("UICorner",{CornerRadius=UDim.new(0,14),Parent=SF}) New("UIStroke",{Color=Tuber93.Colors.LightGray,Thickness=1.5,Parent=SF})
+    
+    -- Thanh tiêu đề để kéo dễ hơn
+    local DragBar=New("Frame",{Size=UDim2.new(1,0,0,18),BackgroundColor3=Color3.fromRGB(15,15,18),Parent=SF})
+    New("UICorner",{CornerRadius=UDim.new(0,14),Parent=DragBar})
+    local DragMask=New("TextButton",{Size=UDim2.new(1,0,1,0),BackgroundTransparency=1,Text="",Parent=DragBar,Active=true,Draggable=true})
+    
+    New("TextLabel",{Size=UDim2.new(1,0,1,0),BackgroundTransparency=1,Text="⚫ TUBER93 SKILLS (KÉO ĐƯỢC)",TextColor3=Tuber93.Colors.LightGray,TextSize=10,Font=Enum.Font.Gotham,Parent=DragBar})
+    
+    local CDs={}
+    for i=1,10 do
+        local col=(i-1)%5 local row=math.floor((i-1)/5)
+        local s=Skills[i]
+        
+        local btn=New("TextButton",{Size=UDim2.new(0,70,0,70),Position=UDim2.new(0,8+col*75,0,22+row*77),BackgroundColor3=s.Color,Text=s.Name.."\n"..s.Key,TextColor3=Color3.new(1,1,1),TextSize=12,Font=Enum.Font.GothamBold,Parent=SF})
+        New("UICorner",{CornerRadius=UDim.new(0,10),Parent=btn}) New("UIStroke",{Color=Tuber93.Colors.LightGray,Thickness=1,Parent=btn})
+        
+        local cd=New("Frame",{Size=UDim2.new(1,0,0,0),Position=UDim2.new(0,0,1,0),BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=0.5,AnchorPoint=Vector2.new(0,1),Parent=btn})
+        New("UICorner",{CornerRadius=UDim.new(0,10),Parent=cd})
+        CDs[i]=cd
+        
+        btn.MouseButton1Click:Connect(s.Func)
+    end
+    
+    RunService.Heartbeat:Connect(function()
+        for i=1,10 do
+            local rem=State.CD[i]-os.clock()
+            CDs[i].Size=rem>0 and UDim2.new(1,0,rem/Tuber93.Skills.Cooldown[i],0) or UDim2.new(1,0,0,0)
+        end
+    end)
+    
+    local Keys={Enum.KeyCode.Q,Enum.KeyCode.E,Enum.KeyCode.R,Enum.KeyCode.T,Enum.KeyCode.Y,Enum.KeyCode.F,Enum.KeyCode.G,Enum.KeyCode.H,Enum.KeyCode.J,Enum.KeyCode.K}
+    UIS.InputBegan:Connect(function(input,gp)
+        if gp then return end
+        if input.KeyCode==Enum.KeyCode.Z then
+            if State.Transformed then Restore() TB.Text="🖤 TUBER93" TB.BackgroundColor3=Tuber93.Colors.Dark TB.TextColor3=Tuber93.Colors.White
+            else Transform() TB.Text="👤 NORMAL" TB.BackgroundColor3=Color3.fromRGB(30,30,35) TB.TextColor3=Color3.new(1,1,1) end
+            return
+        end
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            NormalPunch()
+            return
+        end
+        for i,k in pairs(Keys) do if input.KeyCode==k then Skills[i].Func() return end end
+    end)
+end
+
+CreateUI()
+print("=====================================")
+print("🖤 TUBER93 v3.2 - FIXED ANIMATION + DRAGGABLE UI")
+print("=====================================")
+print("✅ Animation tay đã được sửa - dùng Motor6D trực tiếp")
+print("✅ Menu có thể kéo được khắp màn hình")
+print("Z = Biến thân | Click chuột = Đánh thường | QWERTYFGHJK = Kỹ năng")
+print("📋 Kiểm tra F9 Console xem loại nhân vật R6/R15")
